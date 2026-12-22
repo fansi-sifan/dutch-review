@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAllCardStates, getLastEasyItemIds, getEasyInModeItemIds } from "@/lib/db";
 import { getItemsForUnits } from "@/lib/content";
+import { dueStates, NEW_CARD_BACKLOG_LIMIT } from "@/lib/srs";
 
 // GET /api/counts?units=1,2,3,4,5,6
 export async function GET(req: NextRequest) {
@@ -20,7 +21,11 @@ export async function GET(req: NextRequest) {
     getEasyInModeItemIds(allIds, "audio"),
   ]);
 
+  const due = dueStates(allStates).length;
+
   return NextResponse.json({
+    due,
+    newCardsPaused: due > NEW_CARD_BACKLOG_LIMIT,
     studied: allStates.length,
     audioReady: audioReadyIds.length,
     reverseReady: reverseReadyIds.length,

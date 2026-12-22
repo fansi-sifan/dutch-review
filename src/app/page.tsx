@@ -19,6 +19,8 @@ export default function HomePage() {
   const [audioReadyCount, setAudioReadyCount] = useState(0);
   const [reverseReadyCount, setReverseReadyCount] = useState(0);
   const [studiedCount, setStudiedCount] = useState<number | null>(null);
+  const [dueCount, setDueCount] = useState(0);
+  const [newCardsPaused, setNewCardsPaused] = useState(false);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [stats, setStats] = useState<{
     streak: number; dueCount: number; totalSeen: number;
@@ -54,6 +56,8 @@ export default function HomePage() {
         setReverseReadyCount(d.reverseReady ?? 0);
         setStudiedCount(d.studied ?? 0);
         setTotalCount(d.total ?? 0);
+        setDueCount(d.due ?? 0);
+        setNewCardsPaused(d.newCardsPaused ?? false);
       });
   }, []);
 
@@ -125,6 +129,12 @@ export default function HomePage() {
             >
               Start Review
             </Link>
+
+            {newCardsPaused && (
+              <p className="text-xs text-stone-500 text-center">
+                Catching up: {dueCount} cards due. New course sentences are paused for now.
+              </p>
+            )}
 
             <Link
               href="/review?mode=audio"

@@ -25,15 +25,19 @@ export interface UnitsData {
   units: Unit[];
 }
 
-// SRS card state stored in SQLite
+/** Days until a card returns, per rating button. */
+export type NextIntervals = Record<Rating, number>;
+
+// SRS card state, replayed from review_log by lib/srs.ts
 export interface CardState {
   itemId: string;
-  easeFactor: number;   // SM-2 ease factor, starts at 2.5
   interval: number;     // days until next review
   repetitions: number;  // consecutive correct answers
   nextReview: string;   // ISO date string
   totalReviews: number;
   correctReviews: number;
+  retrievability: number;       // 0–1, estimated chance you remember it now
+  nextIntervals: NextIntervals;
 }
 
 export type Rating = "forgot" | "hard" | "easy";
@@ -58,6 +62,7 @@ export interface ReviewCard {
   lessonAudio: Record<string, string>;
   state: CardState | null;          // null = never reviewed before
   translation?: string;             // pre-fetched from DB cache, if available
+  nextIntervals?: NextIntervals;    // what each rating button would schedule
   reviewMode?: "forward" | "reverse" | "audio"; // per-card override; undefined = use session default
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getWeakItems, getReviewStreak, getReviewCalendar, getAllCardStates } from "@/lib/db";
 import { getItemsByIds } from "@/lib/content";
+import { dueStates } from "@/lib/srs";
 
 export async function GET() {
   const [streak, calendar, weakRaw, allStates] = await Promise.all([
@@ -22,8 +23,7 @@ export async function GET() {
     };
   });
 
-  const today = new Date().toISOString().split("T")[0];
-  const dueCount = allStates.filter((s) => s.nextReview <= today).length;
+  const dueCount = dueStates(allStates).length;
   const totalSeen = allStates.length;
 
   return NextResponse.json({ streak, calendar, weakItems, dueCount, totalSeen });

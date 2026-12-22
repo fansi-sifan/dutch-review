@@ -4,6 +4,9 @@ import { useState, useEffect } from "react";
 import type { StudiedCard } from "@/types";
 
 type StatusFilter = "all" | "due" | "struggling" | "strong" | "custom";
+// Above the 16 days a first-ever "easy" earns, so one good review isn't "strong"
+const STRONG_INTERVAL_DAYS = 21;
+
 type SortKey = "nextReview" | "forgetRate" | "totalReviews" | "dutch";
 
 function daysUntil(dateStr: string): number {
@@ -77,7 +80,7 @@ export default function CardsList() {
   const filtered = cards.filter((c) => {
     if (status === "due") return c.isDue;
     if (status === "struggling") return c.correctReviews < c.totalReviews; // forgotten at least once
-    if (status === "strong") return c.interval >= 7; // 3+ consecutive easys (4→10→25 days)
+    if (status === "strong") return c.interval >= STRONG_INTERVAL_DAYS;
     if (status === "custom") return c.isCustom;
     return true;
   });
@@ -97,7 +100,7 @@ export default function CardsList() {
     all: cards.length,
     due: cards.filter((c) => c.isDue).length,
     struggling: cards.filter((c) => c.correctReviews < c.totalReviews).length,
-    strong: cards.filter((c) => c.interval >= 7).length,
+    strong: cards.filter((c) => c.interval >= STRONG_INTERVAL_DAYS).length,
     custom: cards.filter((c) => c.isCustom).length,
   };
 

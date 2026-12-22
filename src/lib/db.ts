@@ -1,5 +1,6 @@
 import { createClient, type Client } from "@libsql/client";
 import type { CardState, Rating } from "@/types";
+import { statesFromLog, type LoggedReview } from "@/lib/srs";
 
 let _client: Client | null = null;
 let _schemaPromise: Promise<void> | null = null;
@@ -69,50 +70,15 @@ async function getDb(): Promise<Client> {
   return client;
 }
 
-// ── SM-2 algorithm ────────────────────────────────────────────────────────────
-
-function sm2(
-  ef: number,
-  interval: number,
-  reps: number,
-  rating: Rating
-): { ef: number; interval: number; reps: number } {
-  const q = rating === "easy" ? 5 : rating === "hard" ? 3 : 1;
-  if (q < 3) return { ef, interval: 1, reps: 0 };
-  const newEf = Math.max(1.3, ef + 0.1 - (5 - q) * (0.08 + (5 - q) * 0.02));
-  let newInterval: number;
-  if (reps === 0) newInterval = 1;
-  else if (reps === 1) newInterval = 4;
-  else newInterval = Math.round(interval * newEf);
-  return { ef: newEf, interval: newInterval, reps: reps + 1 };
-}
-
-function addDays(days: number): string {
-  const d = new Date();
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split("T")[0];
-}
-
-function rowToCardState(row: Record<string, unknown>): CardState {
+function rowToLogged(row: Record<string, unknown>): LoggedReview {
   return {
     itemId: row.item_id as string,
-    easeFactor: row.ease_factor as number,
-    interval: row.interval as number,
-    repetitions: row.repetitions as number,
-    nextReview: row.next_review as string,
-    totalReviews: row.total_reviews as number,
-    correctReviews: row.correct_reviews as number,
+    rating: row.rating as Rating,
+    reviewedAt: row.reviewed_at as string,
   };
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
-
-export async function getCardState(itemId: string): Promise<CardState | null> {
-  const db = await getDb();
-  const res = await db.execute({ sql: "SELECT * FROM card_states WHERE item_id = ?", args: [itemId] });
-  if (!res.rows.length) return null;
-  return rowToCardState(res.rows[0] as unknown as Record<string, unknown>);
-}
 
 export async function recordReview(
   itemId: string,
@@ -121,53 +87,37 @@ export async function recordReview(
   mode: string = "forward"
 ): Promise<CardState> {
   const db = await getDb();
-  const existing = await getCardState(itemId);
-
-  const ef = existing?.easeFactor ?? 2.5;
-  const interval = existing?.interval ?? 0;
-  const reps = existing?.repetitions ?? 0;
-  const totalReviews = (existing?.totalReviews ?? 0) + 1;
-  const correctReviews = (existing?.correctReviews ?? 0) + (rating !== "forgot" ? 1 : 0);
-
-  const next = sm2(ef, interval, reps, rating);
-  const nextReview = addDays(next.interval);
-
-  await db.batch([
-    {
-      sql: `INSERT INTO card_states (item_id, ease_factor, interval, repetitions, next_review, total_reviews, correct_reviews)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(item_id) DO UPDATE SET
-              ease_factor = excluded.ease_factor,
-              interval = excluded.interval,
-              repetitions = excluded.repetitions,
-              next_review = excluded.next_review,
-              total_reviews = excluded.total_reviews,
-              correct_reviews = excluded.correct_reviews`,
-      args: [itemId, next.ef, next.interval, next.reps, nextReview, totalReviews, correctReviews],
-    },
-    {
-      sql: "INSERT INTO review_log (item_id, rating, response_ms, mode) VALUES (?, ?, ?, ?)",
-      args: [itemId, rating, responseMs, mode],
-    },
-  ], "write");
-
-  return { itemId, easeFactor: next.ef, interval: next.interval, repetitions: next.reps, nextReview, totalReviews, correctReviews };
-}
-
-export async function getDueItems(unlockedUnits: number[], limit = 30): Promise<string[]> {
-  const db = await getDb();
-  const today = new Date().toISOString().split("T")[0];
-  const res = await db.execute({
-    sql: `SELECT item_id FROM card_states WHERE next_review <= ? ORDER BY next_review ASC LIMIT ?`,
-    args: [today, limit],
+  await db.execute({
+    sql: "INSERT INTO review_log (item_id, rating, response_ms, mode) VALUES (?, ?, ?, ?)",
+    args: [itemId, rating, responseMs, mode],
   });
-  return res.rows.map((r) => r.item_id as string);
+  const res = await db.execute({
+    sql: "SELECT item_id, rating, reviewed_at FROM review_log WHERE item_id = ? ORDER BY id",
+    args: [itemId],
+  });
+  const [state] = statesFromLog(res.rows.map((r) => rowToLogged(r as unknown as Record<string, unknown>)));
+
+  // The app reads schedules from review_log (see lib/srs.ts). card_states is
+  // kept as a snapshot so reverting to the old scheduler stays possible.
+  await db.execute({
+    sql: `INSERT INTO card_states (item_id, interval, repetitions, next_review, total_reviews, correct_reviews)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(item_id) DO UPDATE SET
+            interval = excluded.interval,
+            repetitions = excluded.repetitions,
+            next_review = excluded.next_review,
+            total_reviews = excluded.total_reviews,
+            correct_reviews = excluded.correct_reviews`,
+    args: [itemId, state.interval, state.repetitions, state.nextReview, state.totalReviews, state.correctReviews],
+  });
+
+  return state;
 }
 
 export async function getAllCardStates(): Promise<CardState[]> {
   const db = await getDb();
-  const res = await db.execute("SELECT * FROM card_states");
-  return res.rows.map((r) => rowToCardState(r as unknown as Record<string, unknown>));
+  const res = await db.execute("SELECT item_id, rating, reviewed_at FROM review_log ORDER BY id");
+  return statesFromLog(res.rows.map((r) => rowToLogged(r as unknown as Record<string, unknown>)));
 }
 
 export async function getCachedTranslations(itemIds: string[]): Promise<Record<string, string>> {
@@ -187,14 +137,6 @@ export async function setCachedTranslation(itemId: string, translation: string):
     sql: "INSERT OR REPLACE INTO translations (item_id, translation) VALUES (?, ?)",
     args: [itemId, translation],
   });
-}
-
-export async function getLearnedItemIds(eligibleIds: string[]): Promise<string[]> {
-  if (!eligibleIds.length) return [];
-  const db = await getDb();
-  const res = await db.execute("SELECT item_id FROM card_states WHERE repetitions >= 1");
-  const eligible = new Set(eligibleIds);
-  return res.rows.map((r) => r.item_id as string).filter((id) => eligible.has(id));
 }
 
 /** Items from eligibleIds whose most recent review was rated "easy". */
