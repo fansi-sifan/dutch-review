@@ -13,16 +13,16 @@ Built with Next.js + Turso, deployed on Vercel. Originally made for Dutch; works
 1. Download the course content PDF for your language from Rosetta Stone's public support page
 2. Run the parser script → generates `content/units.json`
 3. Deploy to Vercel + Turso (free tiers)
-4. Study — the app schedules cards using SM-2 spaced repetition
+4. Study — the app schedules cards using FSRS spaced repetition
 
 ---
 
 ## Features
 
-- **SM-2 spaced repetition** — forgot → tomorrow, hard → 1 day, easy → interval grows (1 → 4 → 10 → 25 days…)
+- **FSRS spaced repetition** — intervals adapt to when you actually reviewed, so late reviews get full credit; each button shows when the card will return
 - **Infinite sessions** — keep going as long as you like, exit anytime; progress saves per card
 - **Blended forward + reverse** — NL→EN recognition mixed with EN→NL production for cards you've mastered
-- **10 due + 10 new per batch** — always sees new vocabulary alongside reviews
+- **12 due + 8 new per batch** — new course sentences pause while more than 50 cards are due
 - **Custom vocabulary cards** — add your own sentences from real life; they join the SRS queue
 - **Translation caching** — English translations fetched once via MyMemory API and cached forever
 - **Stats dashboard** — streak, activity calendar, weak spots
@@ -143,8 +143,8 @@ The translation API (MyMemory) supports any language pair — update the `langpa
 Four tables, auto-created on first run:
 
 ```sql
-card_states     -- SM-2 state per item (ease factor, interval, next review date)
-review_log      -- every individual rating (streak, calendar, weak spots)
+review_log      -- every individual rating; schedules are replayed from this
+card_states     -- per-item snapshot of the schedule (not read by the app)
 custom_cards    -- user-added sentences
 translations    -- cached translations keyed by item ID
 ```
@@ -173,7 +173,8 @@ src/
     StatsPanel.tsx        # Streak + activity calendar + weak spots
     UnitGrid.tsx          # Unit progress selector
   lib/
-    db.ts                 # All Turso DB functions (SM-2, custom cards, etc.)
+    db.ts                 # All Turso DB functions (reviews, custom cards, etc.)
+    srs.ts                # FSRS scheduling, replayed from review_log
     content.ts            # Load and filter vocabulary from units.json
   middleware.ts           # Auth gate — redirects unauthenticated requests to /login
 content/

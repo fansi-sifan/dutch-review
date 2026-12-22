@@ -9,6 +9,20 @@ import Link from "next/link";
 type SessionState = "idle" | "loading" | "active" | "done";
 type Mode = "forward" | "reverse" | "audio";
 
+function getUnitsParam(): string {
+  if (typeof window === "undefined") return "1,2,3,4,5,6";
+  const unlocked = parseInt(localStorage.getItem("unlockedUpTo") ?? "6", 10);
+  return Array.from({ length: unlocked }, (_, i) => i + 1).join(",");
+}
+
+function reviewsUrl(m: Mode, shownIds: string[] = []): string {
+  const params = new URLSearchParams({ units: getUnitsParam(), mode: m });
+  if (localStorage.getItem("audioEnabled") === "false") params.set("audio", "0");
+  // Newest 400 keeps the URL well under server limits in a very long session
+  if (shownIds.length) params.set("exclude", shownIds.slice(-400).join(","));
+  return `/api/reviews?${params}`;
+}
+
 export default function ReviewPage() {
   const [state, setState] = useState<SessionState>("loading");
   const [mode, setMode] = useState<Mode>("forward");
@@ -21,17 +35,11 @@ export default function ReviewPage() {
     allDone: boolean;
   } | null>(null);
 
-  function getUnitsParam(): string {
-    if (typeof window === "undefined") return "1,2,3,4,5,6";
-    const unlocked = parseInt(localStorage.getItem("unlockedUpTo") ?? "6", 10);
-    return Array.from({ length: unlocked }, (_, i) => i + 1).join(",");
-  }
-
   const startSession = useCallback(async (m: Mode) => {
     setMode(m);
     setState("loading");
     setSessionStats(null);
-    const res = await fetch(`/api/reviews?units=${getUnitsParam()}&mode=${m}`);
+    const res = await fetch(reviewsUrl(m));
     const data = await res.json();
     setInitialCards(data.cards ?? []);
     setState((data.cards ?? []).length > 0 ? "active" : "done");
@@ -53,9 +61,9 @@ export default function ReviewPage() {
 
   // Called by ReviewSession each time it needs more cards.
   // Reverse practice is a finite set — return [] so it ends naturally.
-  const fetchMore = useCallback(async (): Promise<ReviewCard[]> => {
+  const fetchMore = useCallback(async (shownIds: string[]): Promise<ReviewCard[]> => {
     if (mode === "reverse" || mode === "audio") return [];
-    const res = await fetch(`/api/reviews?units=${getUnitsParam()}&mode=${mode}`);
+    const res = await fetch(reviewsUrl(mode, shownIds));
     const data = await res.json();
     return data.cards ?? [];
   }, [mode]);

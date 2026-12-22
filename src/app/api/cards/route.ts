@@ -1,13 +1,12 @@
 import { NextResponse } from "next/server";
 import { getAllCardStates, getCustomCardsByIds, getCachedTranslations } from "@/lib/db";
 import { getItemsByIds } from "@/lib/content";
+import { isDue } from "@/lib/srs";
 import type { StudiedCard } from "@/types";
 
 export async function GET() {
   const allStates = await getAllCardStates();
   if (!allStates.length) return NextResponse.json({ cards: [] });
-
-  const today = new Date().toISOString().split("T")[0];
 
   const customIds = allStates.filter((s) => s.itemId.startsWith("custom-")).map((s) => s.itemId);
   const contentIds = allStates.filter((s) => !s.itemId.startsWith("custom-")).map((s) => s.itemId);
@@ -41,7 +40,7 @@ export async function GET() {
       nextReview: s.nextReview,
       totalReviews: s.totalReviews,
       correctReviews: s.correctReviews,
-      isDue: s.nextReview <= today,
+      isDue: isDue(s),
       forgetRate:
         s.totalReviews > 0
           ? (s.totalReviews - s.correctReviews) / s.totalReviews

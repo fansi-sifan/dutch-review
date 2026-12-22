@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import type { ReviewCard, Rating } from "@/types";
+import type { NextIntervals, ReviewCard, Rating } from "@/types";
 import { Eye, X, Loader2, Volume2, VolumeX, Headphones } from "lucide-react";
 
 type Mode = "forward" | "reverse" | "audio";
@@ -9,7 +9,7 @@ type Mode = "forward" | "reverse" | "audio";
 interface Props {
   initialCards: ReviewCard[];
   mode: Mode;
-  fetchMore: () => Promise<ReviewCard[]>;
+  fetchMore: (shownIds: string[]) => Promise<ReviewCard[]>;
   onRate: (result: { itemId: string; rating: Rating; responseTimeMs: number; mode: string }) => void;
   onComplete: (
     results: { itemId: string; rating: Rating; responseTimeMs: number; mode: string }[],
@@ -146,7 +146,7 @@ export default function ReviewSession({
     if (remaining <= LOW_WATER_MARK && !fetchingRef.current && !allDone) {
       fetchingRef.current = true;
       setLoadingMore(true);
-      fetchMore().then((newCards) => {
+      fetchMore([...seenItemIds.current]).then((newCards) => {
         if (newCards.length === 0) {
           setAllDone(true);
         } else {
@@ -176,7 +176,10 @@ export default function ReviewSession({
 
   const card = queue[index];
   // Per-card mode: use card's reviewMode if set, fall back to session mode
-  const cardMode = card ? (card.reviewMode ?? mode) : mode;
+  const taggedMode = card ? (card.reviewMode ?? mode) : mode;
+  // Sound turned off mid-session: show listening cards as text rather than
+  // skipping them, since a skipped card is never rated and stays due forever.
+  const cardMode = taggedMode === "audio" && !audioEnabled ? "forward" : taggedMode;
 
   const initCard = useCallback((c: ReviewCard) => {
     setPhase("reveal");
@@ -198,13 +201,6 @@ export default function ReviewSession({
   useEffect(() => {
     if (card) initCard(card);
   }, [card, initCard]);
-
-  // Skip audio-drill cards entirely when audio is disabled
-  useEffect(() => {
-    if (card && !audioEnabled && cardMode === "audio") {
-      setIndex((i) => i + 1);
-    }
-  }, [card, audioEnabled, cardMode]);
 
   // Auto-play audio on forward and audio-mode cards (not reverse — hearing Dutch first lets you cheat)
   useEffect(() => {
@@ -305,15 +301,11 @@ export default function ReviewSession({
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 mb-6 min-h-[220px] flex flex-col items-center justify-center gap-4">
 
             {/* Prompt */}
-            {isAudio && audioEnabled ? (
+            {isAudio ? (
               <>
                 <Headphones className="w-10 h-10 text-violet-300" />
                 <p className="text-sm text-stone-400">Listen and recall the meaning</p>
               </>
-            ) : isAudio && !audioEnabled ? (
-              <p className="text-2xl font-medium text-stone-800 leading-relaxed text-center">
-                {dutch}
-              </p>
             ) : isReverse ? (
               translation ? (
                 <p className="text-2xl font-medium text-stone-800 leading-relaxed text-center italic">
@@ -411,19 +403,19 @@ export default function ReviewSession({
             <div className="grid grid-cols-3 gap-3">
               <RateButton
                 label="Forgot"
-                sublabel="Again tomorrow"
+                sublabel={intervalLabel(card.nextIntervals, "forgot")}
                 color="bg-red-100 text-red-700 border-red-200 active:bg-red-200"
                 onClick={() => handleRate("forgot")}
               />
               <RateButton
                 label="Hard"
-                sublabel="1 day"
+                sublabel={intervalLabel(card.nextIntervals, "hard")}
                 color="bg-amber-100 text-amber-700 border-amber-200 active:bg-amber-200"
                 onClick={() => handleRate("hard")}
               />
               <RateButton
                 label="Easy"
-                sublabel="4+ days"
+                sublabel={intervalLabel(card.nextIntervals, "easy")}
                 color="bg-green-100 text-green-700 border-green-200 active:bg-green-200"
                 onClick={() => handleRate("easy")}
               />
@@ -433,6 +425,15 @@ export default function ReviewSession({
       </div>
     </div>
   );
+}
+
+function intervalLabel(intervals: NextIntervals | undefined, rating: Rating): string {
+  const days = intervals?.[rating];
+  if (days === undefined) return "";
+  if (days <= 1) return "Tomorrow";
+  if (days < 14) return `${days} days`;
+  if (days < 60) return `${Math.round(days / 7)} weeks`;
+  return `${Math.round(days / 30)} months`;
 }
 
 function RateButton({
