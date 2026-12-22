@@ -52,3 +52,8 @@ next-env.d.ts
 
 # TTS audio cache
 /.tts-cache/
+
+# Dutch frame pusher (runs on the Pi)
+__pycache__/
+frame/.env
+frame/state.json

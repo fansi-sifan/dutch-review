@@ -171,12 +171,10 @@ export async function GET(request: NextRequest) {
     return new NextResponse("No card at index", { status: 404 });
   }
 
-  // Stamp so a stale panel is obvious at a glance: if the date on the fridge
-  // isn't today's, the last refresh silently failed.
-  const stamp = new Date().toISOString().slice(5, 10).replace("-", "/");
   const dutch = card?.dutch ?? "Geen kaarten";
   const english = card?.english ?? null;
-  const footer = card ? `${stamp}  ${card.itemId}` : stamp;
+  // No date: cards are drawn when queued, which can be days before they are shown.
+  const footer = card?.itemId ?? "";
   const keyWord = card ? pickKeyWordIndex(dutch) : -1;
 
   return new ImageResponse(
@@ -246,8 +244,8 @@ export async function GET(request: NextRequest) {
           style={{
             display: "flex",
             position: "absolute",
-            bottom: 8,
-            right: 10,
+            bottom: 10,
+            right: 16,
             fontSize: 11,
           }}
         >
