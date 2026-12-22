@@ -206,6 +206,11 @@ export default function HomePage() {
               </span>
             </button>
 
+            <Link href="/story" className="block px-5 py-4 rounded-2xl bg-white border border-stone-200 active:scale-[0.98] transition-transform">
+              <span className="block text-sm font-medium text-stone-800">Story of the week</span>
+              <span className="block text-xs text-stone-500">The one on your fridge, with English</span>
+            </Link>
+
             {/* My Vocabulary */}
             <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
               <button

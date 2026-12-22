@@ -24,6 +24,7 @@ Built with Next.js + Turso, deployed on Vercel. Originally made for Dutch; works
 - **Blended forward + reverse** — NL→EN recognition mixed with EN→NL production for cards you've mastered
 - **12 due + 8 new per batch** — new course sentences pause while more than 50 cards are due
 - **Typing exercise** — type the missing Dutch word on cards you know; one switch on the home screen turns it off
+- **Story of the week** — a short serial (`content/stories.json`) on the fridge display and at `/story`, with English
 - **Custom vocabulary cards** — add your own sentences from real life; they join the SRS queue
 - **Translation caching** — English translations fetched once via MyMemory API and cached forever
 - **Stats dashboard** — streak, activity calendar, weak spots

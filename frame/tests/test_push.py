@@ -8,8 +8,14 @@ import push_card as P  # noqa: E402
 
 
 class FakeCards:
-    def __init__(self, *ids):
-        self.ids = list(ids)
+    def __init__(self, *ids, story=None):
+        self.ids, self.story_id = list(ids), story
+
+    def story(self):
+        return {"id": self.story_id, "title": "t"} if self.story_id else None
+
+    def story_png(self):
+        return b"story"
 
     def pool(self):
         return [{"itemId": i, "dutch": i, "index": n} for n, i in enumerate(self.ids)]
@@ -75,4 +81,19 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError("pushed to a frame on another channel")
     except SystemExit:
         assert off.items() == []
+
+with tempfile.TemporaryDirectory() as tmp:       # the story alternates with words
+    P.STATE_PATH = Path(tmp) / "state.json"
+    P.QUEUE_TARGET = 4
+    api, cards = FakeApi(), FakeCards("a", "b", "c", story="story-1")
+    P.top_up(api, cards)
+    assert api.items() == ["story-1", "a", "story-1", "b"]
+    api.queue.pop(0)
+    P.top_up(api, cards)
+    assert api.items() == ["a", "story-1", "b", "story-1"]
+    P.top_up(api, FakeCards("a", "b", "c", story="story-2"))   # Monday: old story out, new one in
+    assert api.items() == ["a", "b", "story-2", "c"]
+    api.queue.clear()                            # queue ran dry after a word
+    P.top_up(api, FakeCards(story="story-2"))    # nothing to review: the story alone, once
+    assert api.items() == ["story-2"]
 print("PASS test_push")
