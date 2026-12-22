@@ -104,7 +104,6 @@ export function getNewItems(
   return all.slice(0, count);
 }
 
-// Choose a word to blank out for fill-in-blank mode
 // Prefer content words (nouns, verbs) — skip short function words
 const SKIP = new Set(["de", "het", "een", "en", "in", "op", "is", "zijn", "hij", "zij", "ik", "u"]);
 
@@ -118,25 +117,10 @@ function contentWords(sentence: string): { w: string; i: number }[] {
 /**
  * Index of the word worth drawing the eye to, or -1 if the sentence is all
  * function words. Deterministic (longest content word, first on a tie) so a
- * card rendered twice in one day highlights the same word — unlike
- * pickBlankWord, which is deliberately random per review.
+ * card rendered twice in one day highlights the same word.
  */
 export function pickKeyWordIndex(sentence: string): number {
   const candidates = contentWords(sentence);
   if (!candidates.length) return -1;
   return candidates.reduce((best, c) => (c.w.length > best.w.length ? c : best)).i;
-}
-
-export function pickBlankWord(sentence: string): { blanked: string; answer: string } | null {
-  const words = sentence.split(/\s+/);
-  const candidates = contentWords(sentence);
-
-  if (!candidates.length) return null;
-
-  const pick = candidates[Math.floor(Math.random() * candidates.length)];
-  const blanked = words
-    .map((w, i) => (i === pick.i ? "_".repeat(w.length) : w))
-    .join(" ");
-
-  return { blanked, answer: pick.w };
 }

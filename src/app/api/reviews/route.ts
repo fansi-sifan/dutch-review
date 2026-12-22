@@ -11,7 +11,8 @@ import {
 } from "@/lib/db";
 import { getItemsByIds, getNewItems, getItemsForUnits } from "@/lib/content";
 import { dueStates, newCardIntervals, NEW_CARD_BACKLOG_LIMIT } from "@/lib/srs";
-import type { ReviewCard, ReviewResult } from "@/types";
+import { makeCloze } from "@/lib/cloze";
+import type { CardState, ReviewCard, ReviewResult } from "@/types";
 
 /** Fisher-Yates in-place shuffle */
 function shuffle<T>(arr: T[]): void {
@@ -47,8 +48,25 @@ function takeUnused<T extends ReviewCard>(cards: T[], usedIds: Set<string>, used
   });
 }
 
-// GET /api/reviews?units=1,2,3,4,5,6[&mode=reverse][&audio=0][&exclude=id,id]
+/** Look up cards by id, keeping the order of `ids` (the underlying lookups lose it). */
+async function resolveCards(ids: string[], stateMap: Record<string, CardState>): Promise<ReviewCard[]> {
+  const custom = await getCustomCardsByIds(ids.filter((id) => id.startsWith("custom-")));
+  const byId = new Map<string, ReviewCard>([
+    ...getItemsByIds(ids).map((c) => [c.itemId, { ...c, state: stateMap[c.itemId] ?? null }] as const),
+    ...custom.map((c) => [c.id, customToReviewCard(c, stateMap[c.id] ?? null)] as const),
+  ]);
+  return ids.flatMap((id) => byId.get(id) ?? []);
+}
+
+/** The card as a typing exercise, or nothing if no word in it suits a blank. */
+function asTypingCard(card: ReviewCard): ReviewCard[] {
+  const cloze = makeCloze(card.sentences[0] ?? "");
+  return cloze ? [{ ...card, cloze, reviewMode: "type" }] : [];
+}
+
+// GET /api/reviews?units=1,2,3,4,5,6[&mode=reverse][&audio=0][&typing=0][&exclude=id,id]
 //   audio=0  — sound is off, so don't hand out listening cards
+//   typing=0 — typing exercise is switched off
 //   exclude  — cards already shown this session; without it they hold on to the
 //              due slots and later batches fill up with new cards instead
 export async function GET(req: NextRequest) {
@@ -57,6 +75,7 @@ export async function GET(req: NextRequest) {
   const mode = url.searchParams.get("mode") ?? "forward";
   const unlockedUnits = unitsParam.split(",").map(Number).filter(Boolean);
   const audioOn = url.searchParams.get("audio") !== "0";
+  const typingOn = url.searchParams.get("typing") !== "0";
   const excludeIds = (url.searchParams.get("exclude") ?? "").split(",").filter(Boolean);
   const sessionSize = 20;
 
@@ -66,7 +85,17 @@ export async function GET(req: NextRequest) {
 
   let cards: ReviewCard[];
 
-  if (mode === "audio" || mode === "reverse") {
+  if (mode === "type") {
+    // Typing practice: 20 cards last rated "easy", shakiest first
+    const inUnits = new Set(getItemsForUnits(unlockedUnits).map((c) => c.itemId));
+    const easyIds = new Set(await getLastEasyItemIds([...seenIds]));
+    const states = allStates
+      .filter((s) => easyIds.has(s.itemId) && (inUnits.has(s.itemId) || s.itemId.startsWith("custom-")))
+      .sort((a, b) => a.retrievability - b.retrievability);
+    const resolved = await resolveCards(states.map((s) => s.itemId), stateMap);
+    cards = takeUnused(resolved, new Set(), new Set()).flatMap(asTypingCard).slice(0, sessionSize);
+    shuffle(cards);
+  } else if (mode === "audio" || mode === "reverse") {
     const allItems = getItemsForUnits(unlockedUnits);
     const allEligibleIds = [...allItems.map((i) => i.itemId), ...Array.from(seenIds).filter(id => id.startsWith("custom-"))];
 
@@ -108,14 +137,15 @@ export async function GET(req: NextRequest) {
       ...excludedCustom.map((c) => c.dutch.trim()),
     ]);
 
-    // Resolve every due card, then restore priority order (lookups lose it)
-    const customDueRaw = await getCustomCardsByIds(due.map((s) => s.itemId).filter((id) => id.startsWith("custom-")));
-    const dueById = new Map<string, ReviewCard>([
-      ...getItemsByIds(due.map((s) => s.itemId)).map((c) => [c.itemId, { ...c, state: stateMap[c.itemId] }] as const),
-      ...customDueRaw.map((c) => [c.id, customToReviewCard(c, stateMap[c.id])] as const),
-    ]);
-    const dueInOrder = due.flatMap((s) => dueById.get(s.itemId) ?? []);
-    const dueCards = takeUnused(dueInOrder, usedIds, usedDutch).slice(0, maxDue);
+    const dueInOrder = takeUnused(await resolveCards(due.map((s) => s.itemId), stateMap), usedIds, usedDutch);
+
+    // Typing cards get reserved slots: they are cards you know, so the
+    // most-forgotten-first order would otherwise never reach them.
+    const typingSlots = typingOn ? 4 : 0;
+    const typeable = new Set(typingSlots ? await getLastEasyItemIds(dueInOrder.map((c) => c.itemId)) : []);
+    const typingCards = dueInOrder.filter((c) => typeable.has(c.itemId)).flatMap(asTypingCard).slice(0, typingSlots);
+    const typingIds = new Set(typingCards.map((c) => c.itemId));
+    const dueCards = dueInOrder.filter((c) => !typingIds.has(c.itemId)).slice(0, maxDue - typingCards.length);
     const dueIds = dueCards.map((c) => c.itemId);
 
     // Audio-eligible: last review was "easy" (learned in forward)
@@ -149,7 +179,7 @@ export async function GET(req: NextRequest) {
 
     // New cards: always forward. Words you added yourself still come through
     // during a backlog; only new course sentences are paused.
-    const newSlots = Math.max(8, sessionSize - taggedDue.length);
+    const newSlots = Math.max(8, sessionSize - taggedDue.length - typingCards.length);
     const newCustomCards = takeUnused(
       (await getNewCustomCards(seenIds)).map((c) => customToReviewCard(c, null)), usedIds, usedDutch
     ).slice(0, newSlots).map((c) => ({ ...c, reviewMode: "forward" as const }));
@@ -157,7 +187,7 @@ export async function GET(req: NextRequest) {
       getNewItems(unlockedUnits, seenIds, Infinity), usedIds, usedDutch
     ).slice(0, newSlots - newCustomCards.length).map((c) => ({ ...c, reviewMode: "forward" as const }));
 
-    const allCards = [...taggedDue, ...newCustomCards, ...newContentCards];
+    const allCards = [...taggedDue, ...typingCards, ...newCustomCards, ...newContentCards];
     shuffle(allCards);
     cards = allCards;
   }

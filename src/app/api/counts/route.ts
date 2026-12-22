@@ -23,7 +23,11 @@ export async function GET(req: NextRequest) {
 
   const due = dueStates(allStates).length;
 
+  const contentById = new Set(contentItems.map((c) => c.itemId));
+  const typingReady = audioReadyIds.filter((id) => contentById.has(id) || id.startsWith("custom-")).length;
+
   return NextResponse.json({
+    typingReady,
     due,
     newCardsPaused: due > NEW_CARD_BACKLOG_LIMIT,
     studied: allStates.length,

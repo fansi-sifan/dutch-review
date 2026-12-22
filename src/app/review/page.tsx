@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useCallback } from "react";
 import ReviewSession from "@/components/ReviewSession";
+import { typingEnabled } from "@/lib/settings";
 import type { ReviewCard, Rating } from "@/types";
 import { BookOpen, Loader2, Headphones } from "lucide-react";
 import Link from "next/link";
 
 type SessionState = "idle" | "loading" | "active" | "done";
-type Mode = "forward" | "reverse" | "audio";
+type Mode = "forward" | "reverse" | "audio" | "type";
 
 function getUnitsParam(): string {
   if (typeof window === "undefined") return "1,2,3,4,5,6";
@@ -18,6 +19,7 @@ function getUnitsParam(): string {
 function reviewsUrl(m: Mode, shownIds: string[] = []): string {
   const params = new URLSearchParams({ units: getUnitsParam(), mode: m });
   if (localStorage.getItem("audioEnabled") === "false") params.set("audio", "0");
+  if (!typingEnabled()) params.set("typing", "0");
   // Newest 400 keeps the URL well under server limits in a very long session
   if (shownIds.length) params.set("exclude", shownIds.slice(-400).join(","));
   return `/api/reviews?${params}`;
@@ -62,7 +64,7 @@ export default function ReviewPage() {
   // Called by ReviewSession each time it needs more cards.
   // Reverse practice is a finite set — return [] so it ends naturally.
   const fetchMore = useCallback(async (shownIds: string[]): Promise<ReviewCard[]> => {
-    if (mode === "reverse" || mode === "audio") return [];
+    if (mode !== "forward") return [];
     const res = await fetch(reviewsUrl(mode, shownIds));
     const data = await res.json();
     return data.cards ?? [];
