@@ -2,6 +2,8 @@ import { ImageResponse } from "next/og";
 import { NextResponse, type NextRequest } from "next/server";
 import { getWeakItems, getCachedTranslations } from "@/lib/db";
 import { getItemsByIds, pickKeyWordIndex } from "@/lib/content";
+import { storyForWeek } from "@/lib/story";
+import { renderStory } from "./story-image";
 
 // Node runtime (the default): @libsql/client is not edge-safe, and next/og
 // renders fine here. Never cache — the Pi fetches this expecting today's card.
@@ -138,6 +140,16 @@ export async function GET(request: NextRequest) {
   // this route exists. An unset PICPAK_TOKEN fails closed.
   if (!expected || !supplied || !(await safeEqual(supplied, expected))) {
     return new NextResponse("Not found", { status: 404 });
+  }
+
+  // ?story=1 — this week's story instead of a word
+  if (request.nextUrl.searchParams.get("story") === "1") {
+    const story = storyForWeek();
+    const headers = { "cache-control": "no-store" };
+    if (request.nextUrl.searchParams.get("debug") === "1") {
+      return NextResponse.json({ story: { id: story.id, title: story.title } }, { headers });
+    }
+    return new NextResponse(await renderStory(story), { headers: { ...headers, "content-type": "image/png" } });
   }
 
   const rawIndex = request.nextUrl.searchParams.get("index");

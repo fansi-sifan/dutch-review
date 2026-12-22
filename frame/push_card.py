@@ -1,4 +1,5 @@
-"""Keep the Dutch review frame's PicPak queue topped up with words you are forgetting.
+"""Keep the Dutch review frame's PicPak queue topped up with words you are forgetting,
+alternating with the story of the week.
 
 Cards are drawn by this app's /api/picpak-card endpoint. The PicPak queue is played once,
 first in first out, one item per refresh, so only a short queue is kept: newly missed words
@@ -31,6 +32,7 @@ import requests
 HERE = Path(__file__).resolve().parent
 STATE_PATH = HERE / "state.json"
 SOURCE = "dutch-frame"
+STORY_PREFIX = "story-"
 QUEUE_TARGET = 4
 MAX_POOL = 10                 # the card endpoint's pool size
 TTL_SECONDS = 7 * 24 * 3600
@@ -84,8 +86,21 @@ class Cards:
             cards.append({**card, "index": index})
         return cards
 
+    def story(self) -> dict | None:
+        """This week's story, or None if the app has none."""
+        try:
+            return self._get({"story": 1, "debug": 1}).json().get("story")
+        except ValueError:
+            return None
+
+    def story_png(self) -> bytes:
+        return self._png({"story": 1})
+
     def png(self, index: int) -> bytes:
-        data = self._get({"index": index}).content
+        return self._png({"index": index})
+
+    def _png(self, params: dict) -> bytes:
+        data = self._get(params).content
         if data[:8] != b"\x89PNG\r\n\x1a\n" or struct.unpack(">II", data[16:24]) != (400, 300):
             raise SystemExit("card endpoint did not return a 400x300 PNG")
         return data
@@ -176,42 +191,50 @@ def top_up(api: Picpak, cards: Cards, extra: bool = False, dry_run: bool = False
                          "stored but not shown. Nothing pushed (see --switch-channel).")
 
     pool = cards.pool()
-    if not pool:
-        print("no weak words right now — nothing to push")
+    story = cards.story()
+    if not pool and not story:
+        print("no weak words and no story right now — nothing to push")
         return
-    weak = {c["itemId"] for c in pool}
+    current = {c["itemId"] for c in pool} | ({story["id"]} if story else set())
 
+    state = read_state()
     queued, waiting = set(), 0
+    last = state.get("last_item", "")    # what the next card will follow on screen
     for item in api.call("GET", "/v1/open/slots").get("items", []):
         content = item.get("content") or {}
         meta = content.get("metadata") or {}
         ours = meta.get("source") == SOURCE
-        if ours and (meta.get("item") not in weak or content.get("status") == "failed"):
-            print(f"removing {meta.get('item')}: relearned or failed to render")
+        if ours and (meta.get("item") not in current or content.get("status") == "failed"):
+            print(f"removing {meta.get('item')}: relearned, last week's story or failed to render")
             if not dry_run:
                 api.call("DELETE", f"/v1/open/contents/{content['content_id']}")
             continue
         waiting += 1
         if ours:
             queued.add(meta.get("item"))
+            last = meta.get("item")
 
     wanted = 1 if extra else max(0, QUEUE_TARGET - waiting)
     print(f"{waiting} queued, pushing {wanted} (pool of {len(pool)})")
 
-    state = read_state()
     for _ in range(wanted):
         card = choose(pool, state["pushed"], queued)
+        if story and not last.startswith(STORY_PREFIX):
+            card = {"itemId": story["id"], "dutch": story["title"]}
         if card is None:
             break
+        last = card["itemId"]
         queued.add(card["itemId"])
         if dry_run:
             print(f"would queue {card['itemId']}: {card['dutch']}")
             continue
-        if api.push(cards.png(card["index"]), card["itemId"]) == "failed":
+        png = cards.png(card["index"]) if "index" in card else cards.story_png()
+        if api.push(png, card["itemId"]) == "failed":
             raise SystemExit(f"{card['itemId']} failed to render")
         now = datetime.now().isoformat(timespec="seconds")
         state["pushed"][card["itemId"]] = now
         state["last_push"] = now
+        state["last_item"] = card["itemId"]
         write_state(state)
 
 
