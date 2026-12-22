@@ -1,0 +1,10 @@
+[Unit]
+Description=Top up the Dutch review PicPak frame
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/dutch-frame
+ExecStart=/usr/bin/python3 push_card.py
+# journalctl --user shows nothing on this Pi, so keep our own log
+StandardOutput=append:%h/dutch-frame/push.log
+StandardError=append:%h/dutch-frame/push.log

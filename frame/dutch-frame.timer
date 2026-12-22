@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Dutch review card for the PicPak frame
+
+[Timer]
+OnCalendar=*-*-* 06:30:00
+RandomizedDelaySec=120
+Persistent=true
+
+[Install]
+WantedBy=timers.target
