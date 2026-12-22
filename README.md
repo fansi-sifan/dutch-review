@@ -23,6 +23,7 @@ Built with Next.js + Turso, deployed on Vercel. Originally made for Dutch; works
 - **Infinite sessions** — keep going as long as you like, exit anytime; progress saves per card
 - **Blended forward + reverse** — NL→EN recognition mixed with EN→NL production for cards you've mastered
 - **12 due + 8 new per batch** — new course sentences pause while more than 50 cards are due
+- **Typing exercise** — type the missing Dutch word on cards you know; one switch on the home screen turns it off
 - **Custom vocabulary cards** — add your own sentences from real life; they join the SRS queue
 - **Translation caching** — English translations fetched once via MyMemory API and cached forever
 - **Stats dashboard** — streak, activity calendar, weak spots

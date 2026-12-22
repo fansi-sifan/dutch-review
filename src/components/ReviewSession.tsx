@@ -2,9 +2,12 @@
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { NextIntervals, ReviewCard, Rating } from "@/types";
+import { checkTyped, type TypedResult } from "@/lib/cloze";
+import { typingEnabled, setTypingEnabled } from "@/lib/settings";
+import TypingCard from "@/components/TypingCard";
 import { Eye, X, Loader2, Volume2, VolumeX, Headphones } from "lucide-react";
 
-type Mode = "forward" | "reverse" | "audio";
+type Mode = "forward" | "reverse" | "audio" | "type";
 
 interface Props {
   initialCards: ReviewCard[];
@@ -105,6 +108,14 @@ export default function ReviewSession({
     return localStorage.getItem("audioEnabled") !== "false";
   });
 
+  const [typingOn, setTypingOn] = useState(typingEnabled);
+  const [typed, setTyped] = useState<TypedResult | null>(null);
+
+  function turnOffTyping() {
+    setTypingEnabled(false);
+    setTypingOn(false);
+  }
+
   function toggleAudio() {
     setAudioEnabled((prev) => {
       const next = !prev;
@@ -179,11 +190,16 @@ export default function ReviewSession({
   const taggedMode = card ? (card.reviewMode ?? mode) : mode;
   // Sound turned off mid-session: show listening cards as text rather than
   // skipping them, since a skipped card is never rated and stays due forever.
-  const cardMode = taggedMode === "audio" && !audioEnabled ? "forward" : taggedMode;
+  // Typing switched off mid-session: the same card as plain English → Dutch.
+  const cardMode: Mode =
+    taggedMode === "audio" && !audioEnabled ? "forward"
+    : taggedMode === "type" && (!typingOn || !card?.cloze) ? "reverse"
+    : taggedMode;
 
   const initCard = useCallback((c: ReviewCard) => {
     setPhase("reveal");
     setTranslation(null);
+    setTyped(null);
     setStartTime(Date.now());
     fetchTranslation(c.sentences[0] ?? "", translationCache.current).then((result) => {
       if (!result) return;
@@ -204,7 +220,7 @@ export default function ReviewSession({
 
   // Auto-play audio on forward and audio-mode cards (not reverse — hearing Dutch first lets you cheat)
   useEffect(() => {
-    if (card && audioEnabled && cardMode !== "reverse") {
+    if (card && audioEnabled && cardMode !== "reverse" && cardMode !== "type") {
       const t = setTimeout(() => playAudio(card.sentences[0] ?? ""), 300);
       return () => clearTimeout(t);
     }
@@ -212,6 +228,13 @@ export default function ReviewSession({
 
   function handleReveal() {
     setPhase("rate");
+  }
+
+  function handleTyped(input: string) {
+    if (!card?.cloze) return;
+    setTyped(checkTyped(input, card.cloze.answer));
+    setPhase("rate");
+    if (audioEnabled) playAudio(card.sentences[0] ?? "");
   }
 
   function handleRate(rating: Rating) {
@@ -224,6 +247,9 @@ export default function ReviewSession({
     };
     results.current = [...results.current, result];
     onRate(result);
+    // Reset with the index change, so the next card never paints already answered
+    setPhase("reveal");
+    setTyped(null);
     setIndex((i) => i + 1);
   }
 
@@ -246,13 +272,15 @@ export default function ReviewSession({
   const dutch = card.sentences[0] ?? "";
   const isReverse = cardMode === "reverse";
   const isAudio = cardMode === "audio";
+  const isType = cardMode === "type";
+  const suggested: Rating | null = !isType || !typed ? null : typed === "correct" ? "easy" : typed === "close" ? "hard" : "forgot";
   const promptReady = isReverse ? translation !== null : true;
   const reviewed = results.current.length;
 
   return (
     <div className="flex flex-col min-h-screen bg-stone-50">
       {/* Thin accent — changes per card */}
-      <div className={`h-1 transition-colors duration-300 ${isAudio ? "bg-violet-500" : isReverse ? "bg-blue-500" : "bg-orange-400"}`} />
+      <div className={`h-1 transition-colors duration-300 ${isAudio ? "bg-violet-500" : isType ? "bg-teal-500" : isReverse ? "bg-blue-500" : "bg-orange-400"}`} />
 
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 text-sm text-stone-500">
@@ -271,6 +299,9 @@ export default function ReviewSession({
           </span>
           {isAudio && (
             <span className="ml-2 text-xs font-semibold text-violet-400">Audio</span>
+          )}
+          {isType && (
+            <span className="ml-2 text-xs font-semibold text-teal-500">Typing</span>
           )}
           {isReverse && (
             <span className="ml-2 text-xs font-semibold text-blue-400">EN→NL</span>
@@ -301,7 +332,9 @@ export default function ReviewSession({
           <div className="bg-white rounded-2xl shadow-sm border border-stone-200 p-8 mb-6 min-h-[220px] flex flex-col items-center justify-center gap-4">
 
             {/* Prompt */}
-            {isAudio ? (
+            {isType && card.cloze ? (
+              <TypingCard key={card.itemId} cloze={card.cloze} translation={translation} result={typed} onSubmit={handleTyped} />
+            ) : isAudio ? (
               <>
                 <Headphones className="w-10 h-10 text-violet-300" />
                 <p className="text-sm text-stone-400">Listen and recall the meaning</p>
@@ -321,7 +354,7 @@ export default function ReviewSession({
             )}
 
             {/* Audio button — hidden when audio is disabled */}
-            {audioEnabled && (
+            {audioEnabled && !(isType && phase === "reveal") && (
               <button
                 onClick={() => playAudio(dutch)}
                 className={`p-3 rounded-full transition-colors ${
@@ -340,7 +373,7 @@ export default function ReviewSession({
             )}
 
             {/* Answer reveal */}
-            {phase === "rate" && (
+            {phase === "rate" && !isType && (
               <div className="w-full border-t border-stone-100 pt-4 space-y-2">
                 {isAudio ? (
                   <>
@@ -380,7 +413,7 @@ export default function ReviewSession({
           </div>
 
           {/* Actions */}
-          {phase === "reveal" && (
+          {phase === "reveal" && !isType && (
             <button
               onClick={handleReveal}
               disabled={!promptReady}
@@ -400,26 +433,35 @@ export default function ReviewSession({
           )}
 
           {phase === "rate" && (
-            <div className="grid grid-cols-3 gap-3">
+            <div key={card.itemId} className="grid grid-cols-3 gap-3">
               <RateButton
                 label="Forgot"
                 sublabel={intervalLabel(card.nextIntervals, "forgot")}
                 color="bg-red-100 text-red-700 border-red-200 active:bg-red-200"
+                suggested={suggested === "forgot"}
                 onClick={() => handleRate("forgot")}
               />
               <RateButton
                 label="Hard"
                 sublabel={intervalLabel(card.nextIntervals, "hard")}
                 color="bg-amber-100 text-amber-700 border-amber-200 active:bg-amber-200"
+                suggested={suggested === "hard"}
                 onClick={() => handleRate("hard")}
               />
               <RateButton
                 label="Easy"
                 sublabel={intervalLabel(card.nextIntervals, "easy")}
                 color="bg-green-100 text-green-700 border-green-200 active:bg-green-200"
+                suggested={suggested === "easy"}
                 onClick={() => handleRate("easy")}
               />
             </div>
+          )}
+
+          {isType && (
+            <button onClick={turnOffTyping} className="block mx-auto mt-5 text-xs text-stone-400 underline underline-offset-4 hover:text-stone-600">
+              Turn off typing exercises
+            </button>
           )}
         </div>
       </div>
@@ -440,17 +482,20 @@ function RateButton({
   label,
   sublabel,
   color,
+  suggested = false,
   onClick,
 }: {
   label: string;
   sublabel: string;
   color: string;
+  suggested?: boolean; // focused, so Enter accepts it
   onClick: () => void;
 }) {
   return (
     <button
+      autoFocus={suggested}
       onClick={onClick}
-      className={`py-4 rounded-2xl border font-medium flex flex-col items-center gap-1 active:scale-[0.97] transition-transform ${color}`}
+      className={`${suggested ? "ring-2 ring-offset-2 ring-stone-400 outline-none " : ""}py-4 rounded-2xl border font-medium flex flex-col items-center gap-1 active:scale-[0.97] transition-transform ${color}`}
     >
       <span className="text-base">{label}</span>
       <span className="text-xs opacity-70">{sublabel}</span>

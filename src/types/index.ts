@@ -1,3 +1,5 @@
+import type { Cloze } from "@/lib/cloze";
+
 export interface Item {
   id: string;
   number: number;
@@ -63,7 +65,8 @@ export interface ReviewCard {
   state: CardState | null;          // null = never reviewed before
   translation?: string;             // pre-fetched from DB cache, if available
   nextIntervals?: NextIntervals;    // what each rating button would schedule
-  reviewMode?: "forward" | "reverse" | "audio"; // per-card override; undefined = use session default
+  cloze?: Cloze;                    // set on typing cards
+  reviewMode?: "forward" | "reverse" | "audio" | "type"; // per-card override; undefined = use session default
 }
 
 export type ReviewMode = "flashcard";

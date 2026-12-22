@@ -6,7 +6,8 @@ import UnitGrid from "@/components/UnitGrid";
 import StatsPanel from "@/components/StatsPanel";
 import CardsList from "@/components/CardsList";
 import { getAllUnits, getItemsForUnits } from "@/lib/content";
-import { BookOpen, BarChart2, Map, Languages, Plus, X, ChevronDown, ChevronUp, Headphones } from "lucide-react";
+import { typingEnabled, setTypingEnabled } from "@/lib/settings";
+import { BookOpen, BarChart2, Map, Languages, Keyboard, Plus, X, ChevronDown, ChevronUp, Headphones } from "lucide-react";
 import type { Unit } from "@/types";
 
 type Tab = "review" | "units" | "stats";
@@ -18,6 +19,8 @@ export default function HomePage() {
   const [unlockedUpTo, setUnlockedUpTo] = useState(6);
   const [audioReadyCount, setAudioReadyCount] = useState(0);
   const [reverseReadyCount, setReverseReadyCount] = useState(0);
+  const [typingReadyCount, setTypingReadyCount] = useState(0);
+  const [typingOn, setTypingOn] = useState(true);
   const [studiedCount, setStudiedCount] = useState<number | null>(null);
   const [dueCount, setDueCount] = useState(0);
   const [newCardsPaused, setNewCardsPaused] = useState(false);
@@ -41,6 +44,7 @@ export default function HomePage() {
   useEffect(() => {
     const saved = parseInt(localStorage.getItem("unlockedUpTo") ?? "6", 10);
     setUnlockedUpTo(saved);
+    setTypingOn(typingEnabled());
   }, []);
 
   useEffect(() => {
@@ -54,6 +58,7 @@ export default function HomePage() {
       .then((d) => {
         setAudioReadyCount(d.audioReady ?? 0);
         setReverseReadyCount(d.reverseReady ?? 0);
+        setTypingReadyCount(d.typingReady ?? 0);
         setStudiedCount(d.studied ?? 0);
         setTotalCount(d.total ?? 0);
         setDueCount(d.due ?? 0);
@@ -70,6 +75,11 @@ export default function HomePage() {
   function handleUnlockChange(upTo: number) {
     setUnlockedUpTo(upTo);
     localStorage.setItem("unlockedUpTo", String(upTo));
+  }
+
+  function toggleTyping() {
+    setTypingEnabled(!typingOn);
+    setTypingOn(!typingOn);
   }
 
   async function handleAddCard(e: React.FormEvent) {
@@ -165,6 +175,36 @@ export default function HomePage() {
                 <span className="text-xs font-normal opacity-80">({reverseReadyCount})</span>
               )}
             </Link>
+
+            {typingOn && (
+              <Link
+                href="/review?mode=type"
+                className={`flex items-center justify-center gap-2 w-full py-4 rounded-2xl font-semibold text-base text-center shadow-sm active:scale-[0.98] transition-transform ${
+                  typingReadyCount > 0
+                    ? "bg-teal-600 text-white"
+                    : "bg-stone-200 text-stone-400 pointer-events-none"
+                }`}
+              >
+                <Keyboard className="w-5 h-5" />
+                Typing Practice
+                <span className="text-xs font-normal opacity-80">(20 cards)</span>
+              </Link>
+            )}
+
+            <button
+              role="switch"
+              aria-checked={typingOn}
+              onClick={toggleTyping}
+              className="flex items-center justify-between w-full px-5 py-3 rounded-2xl bg-white border border-stone-200 text-left"
+            >
+              <span>
+                <span className="block text-sm font-medium text-stone-800">Typing exercise</span>
+                <span className="block text-xs text-stone-500">Type the missing Dutch word on cards you know</span>
+              </span>
+              <span className={`w-11 h-6 rounded-full p-0.5 shrink-0 transition-colors ${typingOn ? "bg-teal-600" : "bg-stone-300"}`}>
+                <span className={`block w-5 h-5 rounded-full bg-white transition-transform ${typingOn ? "translate-x-5" : ""}`} />
+              </span>
+            </button>
 
             {/* My Vocabulary */}
             <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden">
